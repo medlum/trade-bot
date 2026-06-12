@@ -699,7 +699,7 @@ class TradingSystem:
                 self.starting_equity = float(account.equity)
                 env = "🟢 PAPER TRADING" if is_paper else "🔴 LIVE TRADING"
                 logger.info(f"✅ Connected to Alpaca ({env}) | Starting Equity: ${self.starting_equity:,.2f}")
-                logger.info(f"🛡️ Circuit Breaker Active: Will halt new entries if equity drops by {Config.MAX_DRAWDOWN_PCT*100}% (Threshold: ${self.starting_equity * (1 - Config.MAX_DRAWDOWN_PCT):,.2f})")
+                logger.info(f"🛡️ Circuit Breaker Active: Will halt new entries if equity drops by {Config.MAX_DRAWDOWN_PCT*100}% (Threshold: ${self.starting_equity * (1 - Config.MAX_DRAWDOWN_PCT)[...]
                 
                 self.display_account_details()
                 
@@ -950,11 +950,15 @@ class TradingSystem:
         
         Formula applied: Size = (Portfolio Equity * Target Risk Percentage) / Distance to Stop-Loss Price
         Includes protection constraints to prevent risking more than 20% of available capital on any single trade.
+        
+        Changed from buying_power to equity-based caps for safer position sizing:
+        - Equity represents actual account value, not leveraged buying power
+        - Prevents over-leveraging on margin accounts
+        - Results in ~50% smaller positions, reducing account risk
         """
         try:
             account = await asyncio.to_thread(self.trading_client.get_account)
             equity = float(account.equity)
-            buying_power = float(account.buying_power) # Leveraged against cash baseline settings
             
             risk_amount = equity * risk_pct  # Max cash loss size threshold parameter
             risk_per_share = abs(entry_price - stop_price)
@@ -963,10 +967,13 @@ class TradingSystem:
                 return 1.0
             
             raw_shares = risk_amount / risk_per_share
-            max_shares_by_bp = (buying_power * 0.20) / entry_price  # Caps single trade commitment at 20% total exposure
-            absolute_max_shares = (buying_power * 0.95) / entry_price # Guardrail check against cash balance
-            
-            final_shares = min(raw_shares, max_shares_by_bp, absolute_max_shares)
+
+            # Use total equity instead of buying power for safety
+            # This prevents over-leveraging when using margin leverage
+            max_shares_by_equity = (equity * 0.20) / entry_price  # Caps single trade at 20% of equity
+            absolute_max_shares = (equity * 0.95) / entry_price   # Emergency cap at 95% of equity
+
+            final_shares = min(raw_shares, max_shares_by_equity, absolute_max_shares)
             return round(final_shares, 4) 
         except Exception as e:
             logger.error(f"❌ Failed to calculate position size: {e}")
