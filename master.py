@@ -954,7 +954,7 @@ class TradingSystem:
         try:
             account = await asyncio.to_thread(self.trading_client.get_account)
             equity = float(account.equity)
-            buying_power = float(account.cash) # Leveraged against cash baseline settings
+            buying_power = float(account.buying_power) # Leveraged against cash baseline settings
             
             risk_amount = equity * risk_pct  # Max cash loss size threshold parameter
             risk_per_share = abs(entry_price - stop_price)
